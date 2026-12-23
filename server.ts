@@ -81,13 +81,10 @@ const LOOKUP_SCHEMA = {
   required: ['isFood'],
 };
 
-function isHttpsUrl(url: unknown): url is string {
-  return typeof url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(url);
-}
-
 const lookupCache = new Map<string, { expiresAt: number; data: Record<string, unknown> }>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_SIZE = 200;
+const DIRECT_TIMEOUT_MS = 15000;
 
 function isQuotaError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error);
@@ -101,26 +98,46 @@ function isAuthKeyError(error: unknown): boolean {
   return status === 403 || /\b403\b|PERMISSION_DENIED|API_KEY_INVALID/i.test(msg);
 }
 
-async function runLookupInteraction(
-  prompt: string,
-  model: string,
-  useSearch: boolean,
-  thinkingLevel?: 'low' | 'minimal'
-) {
-  return ai.interactions.create({
-    model,
-    input: prompt,
-    system_instruction:
-      '你是台灣的家庭食材保存與懶人料理查詢助手。所有保存天數請取保守且符合食品安全的參考值，不確定或非食物一律回傳 isFood: false。',
-    ...(useSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
-    response_format: {
-      type: 'text',
-      mime_type: 'application/json',
-      schema: LOOKUP_SCHEMA,
-    },
-    ...(thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {}),
-    store: false,
-  });
+function isTimeoutError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error);
+  return (error as { name?: string })?.name === 'TimeoutError' || /timeout|timed out|aborted/i.test(msg);
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error(`request timed out after ${ms}ms`);
+          err.name = 'TimeoutError';
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function runLookupInteraction(prompt: string) {
+  return withTimeout(
+    ai.interactions.create({
+      model: 'gemini-3-flash-preview',
+      input: prompt,
+      system_instruction:
+        '你是台灣家庭食材保存與料理助手。保存天數取保守參考值，非食物或不明確請回傳 isFood: false。輸出精簡 JSON。',
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: LOOKUP_SCHEMA,
+      },
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    }),
+    DIRECT_TIMEOUT_MS
+  );
 }
 
 async function startServer() {
@@ -149,7 +166,8 @@ async function startServer() {
         .map((x: unknown) => String(x ?? '').trim().slice(0, 10))
         .filter(Boolean);
 
-      const cacheKey = `${name.toLowerCase()}::${existing.join(',')}`;
+      const sortedExisting = [...existing].sort();
+      const cacheKey = `${name.toLowerCase()}::${sortedExisting.join(',')}`;
       const cached = lookupCache.get(cacheKey);
       if (cached && cached.expiresAt > Date.now()) {
         res.json(cached.data);
@@ -157,32 +175,12 @@ async function startServer() {
       }
 
       const prompt = [
-        `請查詢食材「${name}」，並嚴格依 JSON schema 輸出一個 JSON 物件（不要 Markdown 或額外說明）。`,
-        '欄位說明：',
-        '- isFood：是否為一般家庭可烹調或食用的食材（不是食物或查不到就填 false，其餘欄位可省略）',
-        '- name：標準中文名稱（10 字內，台灣常用說法）',
-        '- category：只能是 蛋奶豆／肉海鮮／蔬菜／水果／主食／其他 其中之一',
-        '- emoji：最貼近的單一 emoji',
-        '- fridgeDays：一般家庭冰箱冷藏保存天數（整數 1–180，取保守值）',
-        '- freezeDays：冷凍保存天數（整數，必須大於或等於 fridgeDays，不超過 730；不適合冷凍請省略此欄位）',
-        '- note：一句話保存提醒（40 字內）',
-        '- sources：若使用搜尋工具請附上參考的 https 網頁網址（最多 3 個），否則回傳空陣列',
-        `- recipes：最多 2 道用到此食材的懶人料理，每道包含 n（料理名，12 字內）、min（烹調分鐘 3–60）、keep（成品冷藏天數 1–7）、step（一句話做法 10–90 字）、req（必要食材 1–4 個，至少包含此食材或放於 opt）、opt（加分食材 0–4 個）。req 與 opt 只能使用此食材本身（需與 name 完全一致）或以下現有食材：${existing.join('、') || '（無）'}。調味料（鹽、油、醬油、糖、胡椒、蒜）不用列。`,
+        `查詢食材「${name}」，僅輸出 JSON（不要說明）：`,
+        'isFood(布林，非食材填false)、name(台灣中文名<=10字)、category(蛋奶豆/肉海鮮/蔬菜/水果/主食/其他)、emoji(單一emoji)、fridgeDays(冷藏整數1-180)、freezeDays(冷凍整數>=fridgeDays且<=730，不適合冷凍省略)、note(保存提醒<=30字)、sources(空陣列)。',
+        `recipes：最多2道懶人料理{n(<=12字),min(3-60),keep(1-7),step(精簡做法<=60字),req(1-4個),opt(0-4個)}。req與opt只能用此食材(${name})或：${existing.join('、') || '無'}。不含鹽油醬油糖胡椒蒜。`,
       ].join('\n');
 
-      let interaction;
-      let searchFallback = false;
-      try {
-        interaction = await runLookupInteraction(prompt, 'gemini-3-flash-preview', true, 'low');
-      } catch (primaryError) {
-        if (!isQuotaError(primaryError)) {
-          throw primaryError;
-        }
-        // Retry gemini-3-flash-preview without google_search tool if search grounding quota is exhausted
-        console.warn('[/api/lookup] google_search hit 429 on gemini-3-flash-preview; retrying model directly');
-        interaction = await runLookupInteraction(prompt, 'gemini-3-flash-preview', false, 'low');
-        searchFallback = true;
-      }
+      const interaction = await runLookupInteraction(prompt);
 
       const rawText = interaction.output_text?.trim() || '';
       const start = rawText.indexOf('{');
@@ -200,28 +198,7 @@ async function startServer() {
         return;
       }
 
-      // Extract grounded citation URLs from Gemini search annotations as fallback/supplement
-      const groundedUrls: string[] = [];
-      for (const step of interaction.steps ?? []) {
-        if (step.type === 'model_output') {
-          for (const block of step.content ?? []) {
-            if (block.type === 'text') {
-              for (const ann of block.annotations ?? []) {
-                if (ann.type === 'url_citation' && isHttpsUrl(ann.url)) {
-                  groundedUrls.push(ann.url);
-                }
-              }
-            }
-          }
-        }
-      }
-
-      const modelSources = !searchFallback && Array.isArray(parsed.sources) ? parsed.sources.filter(isHttpsUrl) : [];
-      const mergedSources = searchFallback ? [] : Array.from(new Set([...groundedUrls, ...modelSources])).slice(0, 3);
-      parsed.sources = mergedSources;
-      if (searchFallback) {
-        parsed.searchFallback = true;
-      }
+      parsed.sources = [];
       if (parsed.freezeDays === undefined || parsed.freezeDays === 0) {
         parsed.freezeDays = null;
       }
@@ -236,6 +213,12 @@ async function startServer() {
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       console.error('[/api/lookup] error:', msg);
+      if (isTimeoutError(error)) {
+        res.status(504).json({
+          error: '查詢逾時，請再試一次。',
+        });
+        return;
+      }
       if (isQuotaError(error)) {
         res.status(429).json({
           error:

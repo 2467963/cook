@@ -318,11 +318,14 @@ export default function App() {
     }
 
     setLookingUp(true);
-    setCMsg({ text: `🔎 正在透過 Gemini 上網查詢「${name}」…`, bad: false });
+    setCMsg({ text: `🔎 正在查詢「${name}」…`, bad: false });
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 25000);
     try {
       const res = await fetch('/api/lookup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           name,
           existing: ingredients.map((i) => i.n).slice(0, 80),
@@ -368,9 +371,11 @@ export default function App() {
         bad: false,
       });
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '請稍後再試';
+      const isAbort = (e as { name?: string })?.name === 'AbortError';
+      const msg = isAbort ? '查詢逾時（超過 25 秒），請稍後再試' : e instanceof Error ? e.message : '請稍後再試';
       setCMsg({ text: `查詢失敗：${msg}`, bad: true });
     } finally {
+      window.clearTimeout(timer);
       setLookingUp(false);
     }
   };
