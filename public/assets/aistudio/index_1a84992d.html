@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>冰箱剩餘食材拯救器</title>
+<meta name="claude:search" content="冰箱剩餘食材拯救器：勾選快過期的食材、輸入剩餘天數，系統會依緊急程度配對可以做的懶人料理，並查詢冷藏與冷凍保存天數。類似食譜推薦或食材管理小工具，介面為清爽的卡片式網頁。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f6f8f3;--card:#fff;--tx:#1f2a1f;--mut:#5d6b5d;--bd:#dfe6d9;--ac:#2f7d4f;--acx:#e4f2e8;
+--red:#b3261e;--redx:#fdeceb;--org:#a85a00;--orgx:#fff1de;--yel:#7a6500;--yelx:#fff8cc;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141a15;--card:#1d261e;--tx:#e8efe8;--mut:#a3b2a3;--bd:#2f3d30;--ac:#6fcf94;--acx:#22382a;
+--red:#ff9a93;--redx:#3a1f1d;--org:#ffbf6b;--orgx:#3a2a14;--yel:#f1dc6a;--yelx:#35300f}
+:root:not([data-theme="light"]) header,:root:not([data-theme="light"]) button{color:#0f2217}}
+:root[data-theme="dark"]{--bg:#141a15;--card:#1d261e;--tx:#e8efe8;--mut:#a3b2a3;--bd:#2f3d30;--ac:#6fcf94;--acx:#22382a;
+--red:#ff9a93;--redx:#3a1f1d;--org:#ffbf6b;--orgx:#3a2a14;--yel:#f1dc6a;--yelx:#35300f}
+:root[data-theme="dark"] header,:root[data-theme="dark"] button{color:#0f2217}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 "Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:860px;margin:0 auto;padding:16px}
+header{background:var(--ac);color:#fff;border-radius:16px;padding:20px;margin-bottom:16px}
+header h1{margin:0 0 4px;font-size:1.5rem}header p{margin:0;opacity:.92}
+section{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:16px;margin-bottom:16px}
+h2{margin:0 0 10px;font-size:1.1rem}
+.mut{color:var(--mut);font-size:.9rem}
+.grp{margin:10px 0 4px;font-weight:600;font-size:.9rem;color:var(--mut)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{cursor:pointer;border:1px solid var(--bd);border-radius:999px;padding:6px 12px;user-select:none;background:var(--bg)}
+.chip input{position:absolute;opacity:0;pointer-events:none}
+.chip:has(input:checked){background:var(--acx);border-color:var(--ac);font-weight:600}
+.chip:has(input:focus-visible){outline:2px solid var(--ac)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--bd)}
+.row .nm{flex:1 1 140px;font-weight:600}
+input[type=text],input[type=number]{font:inherit;padding:6px 8px;border:1px solid var(--bd);border-radius:8px;background:var(--bg);color:var(--tx);width:96px}
+input.wide{width:150px}
+button{font:inherit;padding:7px 14px;border-radius:10px;border:0;background:var(--ac);color:#fff;cursor:pointer}
+button.ghost{background:transparent;color:var(--ac);border:1px solid var(--ac)}
+.tag{padding:2px 10px;border-radius:999px;font-size:.82rem;font-weight:600;white-space:nowrap}
+.expired{background:var(--redx);color:var(--red)}.urgent{background:var(--orgx);color:var(--org)}
+.soon{background:var(--yelx);color:var(--yel)}.ok{background:var(--acx);color:var(--ac)}
+.err{color:var(--red);font-size:.85rem;flex-basis:100%}
+.tip{flex-basis:100%;font-size:.85rem;color:var(--mut)}
+.card{border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0}
+.card h3{margin:0 0 4px;font-size:1.05rem}
+.warn{background:var(--redx);color:var(--red);border-radius:10px;padding:8px 12px;margin-bottom:10px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;min-width:420px}
+th,td{border-bottom:1px solid var(--bd);padding:6px 8px;text-align:left}
+details{margin-bottom:16px}summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>🥬 冰箱剩餘食材拯救器</h1>
+  <p>勾選快過期的食材，幫你配對能做的懶人料理，並告訴你還能放幾天。</p>
+</header>
+
+<div class="card mut" id="mode" role="status"></div>
+
+<details>
+  <summary>使用說明（點開查看）</summary>
+  <ol class="mut">
+    <li>在「步驟 1」勾選冰箱裡快過期的食材。</li>
+    <li>在「步驟 2」輸入每項食材還剩幾天（預設 2 天；0 = 今天到期；負數 = 已過期）。</li>
+    <li>「步驟 3」會依緊急程度排出料理，已過期的食材不會被推薦，請直接丟棄。</li>
+    <li>找不到的食材，輸入名稱即可：系統會上網查出分類、圖示、冷藏／冷凍天數與可做的料理，查不到或資料不合理就不會新增，登入後會保存在你專屬的資料庫，訪客模式則不保留。</li>
+    <li>保存天數為一般參考值，實際請以外觀與氣味為準，有疑慮就不要吃。</li>
+  </ol>
+</details>
+
+<section>
+  <h2>步驟 1　勾選快過期的食材</h2>
+  <div id="pick"></div>
+  <div class="row">
+    <span class="nm">找不到食材？輸入名稱，系統自動上網查詢</span>
+    <input type="text" id="cName" class="wide" placeholder="例如：白菜" maxlength="10" aria-label="新食材名稱">
+    <button class="ghost" id="cAdd">查詢並新增</button>
+    <span id="cMsg" class="tip" role="status"></span>
+  </div>
+</section>
+
+<section>
+  <h2>步驟 2　設定剩餘天數</h2>
+  <div id="sel"><p class="mut">尚未勾選任何食材。</p></div>
+</section>
+
+<section>
+  <h2>步驟 3　可以做的懶人料理</h2>
+  <div id="res"><p class="mut">請先勾選食材。</p></div>
+  <p class="mut">料理預設家裡有：<span id="staples"></span></p>
+</section>
+
+<section>
+  <h2>食材保存天數表</h2>
+  <div class="row" style="border-top:0;padding-top:0">
+    <input type="text" id="tq" class="wide" placeholder="搜尋食材或分類" aria-label="搜尋食材">
+    <button id="tSearch">搜尋</button><button class="ghost" id="tClear">清除</button><button class="ghost" id="tReset">恢復預設食材</button><span id="tCount" class="mut"></span>
+  </div>
+  <div class="wrap"><table><thead><tr><th>食材</th><th>分類</th><th>冷藏</th><th>冷凍</th><th></th></tr></thead><tbody id="tbl"></tbody></table></div>
+</section>
+</main>
+
+<script>
+// ==LOGIC==
+// 家裡預設就有的調味料，不算缺料
+const STAPLES = '鹽、油、醬油、糖、胡椒、蒜';
+// 勾選後預設的剩餘天數
+const DEFAULT_DAYS = 2;
+// 食材資料：n 名稱、e 圖示、c 分類、f 冷藏天數、z 冷凍天數（null = 不建議冷凍）
+const ING = [
+ {n:'雞蛋',e:'🥚',c:'蛋奶豆',f:21,z:null},{n:'豆腐',e:'🧈',c:'蛋奶豆',f:3,z:60},
+ {n:'牛奶',e:'🥛',c:'蛋奶豆',f:5,z:null},{n:'起司片',e:'🧀',c:'蛋奶豆',f:14,z:60},
+ {n:'豆芽菜',e:'🌱',c:'蛋奶豆',f:2,z:null},
+ {n:'雞胸肉',e:'🍗',c:'肉海鮮',f:2,z:90},{n:'豬絞肉',e:'🥩',c:'肉海鮮',f:2,z:90},
+ {n:'培根',e:'🥓',c:'肉海鮮',f:7,z:30},{n:'火腿',e:'🍖',c:'肉海鮮',f:5,z:30},
+ {n:'鮭魚',e:'🐟',c:'肉海鮮',f:2,z:90},{n:'蝦',e:'🦐',c:'肉海鮮',f:2,z:90},
+ {n:'鮪魚罐頭',e:'🥫',c:'肉海鮮',f:3,z:null},
+ {n:'高麗菜',e:'🥬',c:'蔬菜',f:7,z:null},{n:'青菜',e:'🥗',c:'蔬菜',f:3,z:30},
+ {n:'番茄',e:'🍅',c:'蔬菜',f:7,z:60},{n:'洋蔥',e:'🧅',c:'蔬菜',f:14,z:null},
+ {n:'紅蘿蔔',e:'🥕',c:'蔬菜',f:14,z:60},{n:'青蔥',e:'🌿',c:'蔬菜',f:7,z:60},
+ {n:'青椒',e:'🫑',c:'蔬菜',f:7,z:null},{n:'小黃瓜',e:'🥒',c:'蔬菜',f:5,z:null},
+ {n:'香菇',e:'🍄',c:'蔬菜',f:5,z:30},
+ {n:'白飯',e:'🍚',c:'主食',f:3,z:30},{n:'吐司',e:'🍞',c:'主食',f:7,z:90}
+];
+// 料理資料：req 必要食材、opt 加分食材、min 烹調分鐘、keep 成品冷藏天數
+const RECIPES = [
+ {n:'蛋炒飯',e:'🍳',min:10,req:['白飯','雞蛋'],opt:['青蔥','火腿','洋蔥','紅蘿蔔'],keep:1,step:'熱鍋下油炒散蛋，加入冷飯與配料炒鬆，用鹽、胡椒調味。'},
+ {n:'番茄炒蛋',e:'🍅',min:10,req:['番茄','雞蛋'],opt:['青蔥'],keep:2,step:'先炒蛋盛起，番茄炒軟出汁後把蛋倒回，加鹽、糖調味。'},
+ {n:'蔥花煎蛋',e:'🍳',min:5,req:['雞蛋','青蔥'],opt:['火腿'],keep:1,step:'蛋加蔥花與鹽打散，小火煎到兩面金黃。'},
+ {n:'起司火腿吐司',e:'🥪',min:8,req:['吐司','起司片'],opt:['火腿','雞蛋'],keep:1,step:'吐司夾起司與火腿，平底鍋或烤箱烤到起司融化。'},
+ {n:'法式吐司',e:'🍞',min:10,req:['吐司','雞蛋','牛奶'],opt:[],keep:1,step:'蛋加牛奶與少許糖拌勻，吐司浸泡後下鍋煎到金黃。'},
+ {n:'高麗菜炒培根',e:'🥬',min:10,req:['高麗菜','培根'],opt:['洋蔥','紅蘿蔔'],keep:3,step:'培根先煸出油，下蒜與配料，加入高麗菜炒軟，加鹽、胡椒。'},
+ {n:'家常豆腐',e:'🥘',min:15,req:['豆腐','豬絞肉'],opt:['青蔥','香菇','紅蘿蔔'],keep:3,step:'絞肉炒香，加醬油與水，放入豆腐塊燜煮 5 分鐘，撒蔥花。'},
+ {n:'香菇炒青菜',e:'🍄',min:8,req:['香菇','青菜'],opt:['紅蘿蔔'],keep:1,step:'香菇先炒香，下蒜與青菜大火快炒，加鹽調味。'},
+ {n:'雞胸肉炒時蔬',e:'🍗',min:15,req:['雞胸肉'],opt:['青椒','紅蘿蔔','洋蔥','香菇'],keep:3,step:'雞胸肉切片用醬油、少許糖醃 10 分鐘，與蔬菜一起大火快炒。'},
+ {n:'鮪魚蛋沙拉三明治',e:'🥪',min:10,req:['鮪魚罐頭','吐司'],opt:['雞蛋','小黃瓜','洋蔥'],keep:1,step:'鮪魚瀝油，拌入切碎的配料與胡椒，夾入吐司。'},
+ {n:'微波起司燉飯',e:'🍲',min:8,req:['白飯','起司片','牛奶'],opt:['香菇','火腿'],keep:1,step:'飯、牛奶與配料微波 3 分鐘，放入起司片拌勻再微波 1 分鐘。'},
+ {n:'豆芽炒蛋',e:'🍳',min:8,req:['豆芽菜','雞蛋'],opt:['青蔥','紅蘿蔔'],keep:1,step:'豆芽快炒 2 分鐘，倒入蛋液炒到凝固，加鹽調味。'},
+ {n:'香煎鮭魚',e:'🐟',min:12,req:['鮭魚'],opt:['青蔥','洋蔥'],keep:2,step:'鮭魚抹鹽、胡椒，皮面朝下中小火煎 4 分鐘後翻面再煎 3 分鐘。'},
+ {n:'蝦仁炒蛋',e:'🦐',min:10,req:['蝦','雞蛋'],opt:['青蔥'],keep:1,step:'蝦仁炒到變紅盛起，炒蛋後把蝦倒回拌勻，加鹽調味。'},
+ {n:'高麗菜煎餅',e:'🥞',min:15,req:['高麗菜','雞蛋'],opt:['青蔥','火腿'],keep:1,step:'高麗菜絲加蛋、麵粉與水拌成糊，平底鍋煎成兩面金黃的餅。'}
+];
+// 解析使用者輸入的剩餘天數：空白 → 預設值；非整數或超出範圍 → 錯誤
+function parseDays(raw, def){
+  const s = String(raw == null ? '' : raw).trim();
+  if (s === '') return {ok:true, value:def};
+  if (!/^-?\d+$/.test(s)) return {ok:false, error:'請輸入整數天數（例如 2）'};
+  const v = Number(s);
+  if (v < -30 || v > 365) return {ok:false, error:'天數需介於 -30 到 365'};
+  return {ok:true, value:v};
+}
+// 依剩餘天數分級
+function classify(d){
+  if (d < 0) return {level:'expired', label:'已過期 ' + (-d) + ' 天'};
+  if (d === 0) return {level:'urgent', label:'今天到期'};
+  if (d === 1) return {level:'urgent', label:'明天到期'};
+  if (d <= 3) return {level:'soon', label:'剩 ' + d + ' 天'};
+  return {level:'ok', label:'剩 ' + d + ' 天'};
+}
+// 越快到期，權重越高
+function weight(d){ return d <= 1 ? 4 : d <= 3 ? 3 : d <= 5 ? 2 : 1; }
+// 食材分類（查詢結果必須落在這些分類之內）
+const CATS = ['蛋奶豆','肉海鮮','蔬菜','水果','主食','其他'];
+const isHttps = u => typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u);
+const isInt = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+// 輸入名稱的基本檢查（不合格回傳錯誤訊息，合格回傳 null）
+function precheck(t, list){
+  if (!t || t.length > 10 || !/[\p{L}\p{N}]/u.test(t)) return '請輸入 1–10 字的食材名稱';
+  if (list.some(i => i.n === t)) return '「' + t + '」已經在清單裡了';
+  return null;
+}
+// 檢查查詢到的料理是否合理：食材必須是清單內的食材或新食材本身
+function cleanRecipe(r, names, self){
+  if (!r || typeof r !== 'object') return null;
+  const n = String(r.n || '').trim(), step = String(r.step || '').trim();
+  const req = Array.isArray(r.req) ? r.req.map(String) : [], opt = Array.isArray(r.opt) ? r.opt.map(String) : [];
+  if (!n || n.length > 12 || step.length < 5 || step.length > 100) return null;
+  if (!isInt(r.min, 3, 60) || !isInt(r.keep, 1, 7)) return null;
+  if (req.length < 1 || req.length > 4 || opt.length > 4) return null;
+  if (!req.concat(opt).every(x => names.has(x) || x === self)) return null;
+  if (!req.includes(self) && !opt.includes(self)) return null;
+  return {n:n, e:'🍽️', min:r.min, req:req, opt:opt, keep:r.keep, step:step, custom:true, from:self};
+}
+// 驗證「查詢結果」：查不到、分類或天數不合理一律拒絕，不再讓使用者自填天數
+function validateLookup(raw, list, typed){
+  const t = String(typed || '').trim();
+  const pre = precheck(t, list);
+  if (pre) return {ok:false, error:pre};
+  if (!raw || typeof raw !== 'object' || raw.isFood !== true)
+    return {ok:false, error:'查不到「' + t + '」是可用的食材，請確認名稱是否正確'};
+  const n = String(raw.name || t).trim();
+  if (!n || n.length > 10) return {ok:false, error:'查詢結果的名稱不正確，請換個說法再試'};
+  if (list.some(i => i.n === n)) return {ok:false, error:'「' + n + '」已經在清單裡了'};
+  if (!CATS.includes(raw.category)) return {ok:false, error:'查詢結果的分類不正確，請稍後再試'};
+  if (!isInt(raw.fridgeDays, 1, 180)) return {ok:false, error:'查詢到的冷藏天數不合理，請稍後再試'};
+  const z = raw.freezeDays == null ? null : raw.freezeDays;
+  if (z !== null && !isInt(z, raw.fridgeDays, 730)) return {ok:false, error:'查詢到的冷凍天數不合理，請稍後再試'};
+  const names = new Set(list.map(i => i.n));
+  const e = typeof raw.emoji === 'string' && raw.emoji.trim() && raw.emoji.trim().length <= 8 ? raw.emoji.trim() : '🍽️';
+  const recipes = (Array.isArray(raw.recipes) ? raw.recipes : []).slice(0, 3).map(r => cleanRecipe(r, names, n)).filter(Boolean);
+  recipes.forEach(r => { r.e = e; });
+  return {ok:true, item:{n:n, e:e, c:raw.category, f:raw.fridgeDays, z:z, custom:true,
+    note:String(raw.note || '').slice(0, 80), src:(Array.isArray(raw.sources) ? raw.sources : []).filter(isHttps).slice(0, 3), recipes:recipes}};
+}
+// 搜尋保存天數表：名稱、分類、圖示任一符合就列出
+function filterIng(list, q){
+  const s = String(q || '').trim().toLowerCase();
+  if (!s) return list;
+  return list.filter(i => i.n.toLowerCase().includes(s) || i.c.includes(s) || i.e.includes(s));
+}
+// 配對料理：sel = [{name, days}]；過期食材不使用；必要食材最多缺 1 項
+function matchRecipes(sel, recipes){
+  const usable = new Map(sel.filter(s => s.days >= 0).map(s => [s.name, s.days]));
+  const out = [];
+  for (const r of recipes){
+    const have = r.req.filter(x => usable.has(x));
+    const missing = r.req.filter(x => !usable.has(x));
+    if (have.length === 0 || missing.length > 1) continue;
+    const used = have.concat(r.opt.filter(x => usable.has(x)));
+    const score = used.reduce((a, x) => a + weight(usable.get(x)), 0) - 2 * missing.length;
+    out.push({r:r, used:used, missing:missing, score:score});
+  }
+  return out.sort((a, b) => b.score - a.score || a.r.min - b.r.min);
+}
+// ==END==
+
+// ===== 以下為畫面程式 =====
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const chosen = new Map(); // 食材名稱 → 使用者輸入的天數字串
+$('staples').textContent = STAPLES;
+
+function renderPick(){
+  const cats = [...new Set(ING.map(i => i.c))];
+  $('pick').innerHTML = cats.map(c =>
+    '<div class="grp">' + esc(c) + '</div><div class="chips">' +
+    ING.filter(i => i.c === c).map(i =>
+      '<label class="chip"><input type="checkbox" data-n="' + esc(i.n) + '"' + (chosen.has(i.n) ? ' checked' : '') + '>' + i.e + ' ' + esc(i.n) + '</label>'
+    ).join('') + '</div>').join('');
+}
+function renderTable(){
+  const q = $('tq').value.trim(), list = filterIng(ING, q);
+  $('tCount').textContent = (q ? '找到 ' : '共 ') + list.length + ' 筆';
+  if (!list.length){
+    $('tbl').innerHTML = '<tr><td colspan="5">找不到「' + esc(q) + '」。 <button class="ghost" id="tAdd">查詢並新增這個食材</button></td></tr>';
+    return;
+  }
+  $('tbl').innerHTML = list.map(i => {
+    const extra = i.custom ? ' <span class="tag ok">自訂</span>' + (i.note ? '<div class="mut">' + esc(i.note) + '</div>' : '') : '';
+    return '<tr><td>' + esc(i.e) + ' ' + esc(i.n) + extra + '</td><td>' + esc(i.c) + '</td><td>' + i.f + ' 天</td><td>' + (i.z ? i.z + ' 天' : '不建議') + '</td><td>' +
+      '<button class="ghost" data-del="' + esc(i.n) + '">刪除</button></td></tr>';
+  }).join('');
+}
+function renderSel(){
+  if (!chosen.size){ $('sel').innerHTML = '<p class="mut">尚未勾選任何食材。</p>'; return; }
+  $('sel').innerHTML = [...chosen].map(([n, raw]) => {
+    const it = ING.find(i => i.n === n), p = parseDays(raw, DEFAULT_DAYS);
+    let badge = '', tip = '';
+    if (p.ok){
+      const c = classify(p.value);
+      badge = '<span class="tag ' + c.level + '">' + c.label + '</span>';
+      if (c.level === 'expired') tip = '⚠️ 已過期，請丟棄，不會用於配對。';
+      else if (it.z && p.value <= 3) tip = '💡 來不及吃可以冷凍，最多約 ' + it.z + ' 天。';
+      else if (!it.z && p.value <= 1) tip = '此食材不建議冷凍，請盡快食用。';
+    }
+    return '<div class="row"><span class="nm">' + it.e + ' ' + esc(n) + '</span>' +
+      '<label class="mut">還剩 <input type="text" inputmode="numeric" data-d="' + esc(n) + '" value="' + esc(raw) + '" placeholder="' + DEFAULT_DAYS + '"> 天</label>' +
+      badge + '<span class="mut">冷藏約 ' + it.f + ' 天</span>' +
+      (p.ok ? (tip ? '<span class="tip">' + tip + '</span>' : '') : '<span class="err">' + p.error + '</span>') + '</div>';
+  }).join('');
+}
+function renderRes(){
+  if (!chosen.size){ $('res').innerHTML = '<p class="mut">請先勾選食材。</p>'; return; }
+  const sel = [], expired = [];
+  for (const [n, raw] of chosen){
+    const p = parseDays(raw, DEFAULT_DAYS);
+    if (!p.ok) continue;            // 輸入錯誤的食材先不配對
+    sel.push({name:n, days:p.value});
+    if (p.value < 0) expired.push(n);
+  }
+  let html = expired.length ? '<div class="warn">⚠️ ' + expired.map(esc).join('、') + ' 已過期，請丟棄，不納入配對。</div>' : '';
+  const list = matchRecipes(sel, activeRecipes());
+  if (!list.length){
+    html += '<p class="mut">目前配不出料理，試著多勾幾項食材，或確認天數輸入正確。</p>';
+  } else {
+    html += list.map(m => {
+      const ready = m.missing.length === 0;
+      return '<div class="card"><h3>' + m.r.e + ' ' + esc(m.r.n) + ' <span class="tag ' + (ready ? 'ok' : 'soon') + '">' +
+        (ready ? '食材齊全' : '還缺 ' + esc(m.missing[0])) + '</span>' + (m.r.custom ? ' <span class="tag ok">🔎 查詢新增</span>' : '') + '</h3>' +
+        '<div class="mut">約 ' + m.r.min + ' 分鐘｜優先分數 ' + m.score + '｜會用掉：' + m.used.map(esc).join('、') + '</div>' +
+        '<div>' + esc(m.r.step) + '</div>' +
+        '<div class="mut">成品冷藏約 ' + m.r.keep + ' 天內吃完。</div></div>';
+    }).join('');
+  }
+  $('res').innerHTML = html;
+}
+function renderAll(){ renderSel(); renderRes(); }
+
+// 勾選或取消食材
+$('pick').addEventListener('change', e => {
+  const n = e.target.dataset.n; if (!n) return;
+  if (e.target.checked) chosen.set(n, ''); else chosen.delete(n);
+  renderAll();
+});
+// 修改剩餘天數
+$('sel').addEventListener('change', e => {
+  const n = e.target.dataset.d; if (!n) return;
+  chosen.set(n, e.target.value); renderAll();
+});
+// ===== 自訂食材：上網查詢、保存（資料庫＋本機備份） =====
+
+function say(msg, bad){ const el = $('cMsg'); el.textContent = msg; el.className = bad ? 'err' : 'tip'; }
+const LS_KEY = 'fridge-custom-v1', DEL_KEY = 'fridge-deleted-v1';
+function saveLocal(){ try { localStorage.setItem(LS_KEY, JSON.stringify(ING.filter(i => i.custom).map(toDoc))); } catch (e) {} }
+function loadLocal(){ try { const v = JSON.parse(localStorage.getItem(LS_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function saveDeleted(){ try { localStorage.setItem(DEL_KEY, JSON.stringify([...deleted])); } catch (e) {} }
+function loadDeleted(){ try { const v = JSON.parse(localStorage.getItem(DEL_KEY) || '[]'); return Array.isArray(v) ? v.filter(x => BASE.some(b => b.n === x)) : []; } catch (e) { return []; } }
+const toDoc = i => ({id:i.id, n:i.n, e:i.e, c:i.c, f:i.f, z:i.z, note:i.note || '', src:i.src || [], recipes:i.recipes || []});
+// 把保存的資料重新驗證後加入清單（資料庫內容一律視為不可信）
+function applyItem(it){
+  if (!it || typeof it !== 'object') return false;
+  const r = validateLookup({isFood:true, name:it.n, category:it.c, emoji:it.e, fridgeDays:it.f, freezeDays:it.z, note:it.note, sources:it.src, recipes:it.recipes}, ING, it.n);
+  if (!r.ok) return false;
+  r.item.id = typeof it.id === 'string' && it.id ? it.id : 'c' + Date.now().toString(36);
+  ING.push(r.item); r.item.recipes.forEach(x => RECIPES.push(x));
+  return true;
+}
+// ===== 刪除食材（內建與自訂都可刪；內建食材的刪除記錄會保存，可一鍵恢復） =====
+const BASE = ING.slice();            // 內建食材原始清單
+const deleted = new Set();           // 已刪除的內建食材名稱
+let dbd = null;                      // 雲端：已刪除內建食材集合
+const delId = n => 'd' + Array.from(n).map(c => c.codePointAt(0).toString(16)).join('_');
+// 料理中若有必要食材已被刪除，就不再推薦
+function activeRecipes(){ return RECIPES.filter(r => !r.req.some(x => deleted.has(x))); }
+function hideBase(n){
+  if (!BASE.some(b => b.n === n)) return false;
+  deleted.add(n); const k = ING.findIndex(i => i.n === n); if (k >= 0) ING.splice(k, 1); chosen.delete(n); return true;
+}
+function showBase(n){
+  const b = BASE.find(x => x.n === n); if (!b) return false;
+  deleted.delete(n); if (!ING.some(i => i.n === n)) ING.push(b); return true;
+}
+function deleteIng(n){
+  const it = ING.find(i => i.n === n); if (!it) return;
+  if (it.custom){
+    removeLocal(n); saveLocal();
+  } else {
+    hideBase(n); saveDeleted();
+  }
+  renderPick(); renderTable(); renderAll();
+}
+function resetBase(){
+  const names = [...deleted]; if (!names.length) return;
+  names.forEach(showBase); saveDeleted();
+  renderPick(); renderTable(); renderAll();
+}
+function removeLocal(name){
+  const k = ING.findIndex(i => i.n === name && i.custom);
+  if (k < 0) return null;
+  const it = ING.splice(k, 1)[0];
+  for (let j = RECIPES.length - 1; j >= 0; j--) if (RECIPES[j].custom && RECIPES[j].from === name) RECIPES.splice(j, 1);
+  chosen.delete(name);
+  return it;
+}
+// ★ 部署 Cloudflare Worker 後，把網址填在這裡（例如 https://fridge-lookup.你的帳號.workers.dev）
+const WORKER_URL = '';
+// 呼叫自己的後端查詢食材資料（API 金鑰只放在後端，不放在網頁裡）
+async function lookupIngredient(name){
+  if (!WORKER_URL) return {unavailable:true};
+  const res = await fetch(WORKER_URL, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({name:name, existing: ING.map(i => i.n).slice(0, 80)})});
+  if (!res.ok) throw new Error('查詢服務回應錯誤（' + res.status + '）');
+  return await res.json();
+}
+$('cAdd').addEventListener('click', async () => {
+  const name = $('cName').value.trim(), btn = $('cAdd');
+  const err = precheck(name, ING);
+  if (err){ say(err, true); return; }
+  btn.disabled = true; say('🔎 正在上網查詢「' + name + '」…（第一次使用需同意授權）', false);
+  try {
+    const raw = await lookupIngredient(name);
+    if (raw && raw.unavailable){ say('查詢服務尚未設定或無法連線，為避免寫入錯誤資料，暫時無法新增。', true); return; }
+    const r = validateLookup(raw, ING, name);
+    if (!r.ok){ say(r.error, true); return; }
+    const it = r.item; it.id = 'c' + Date.now().toString(36);
+    ING.push(it); it.recipes.forEach(x => RECIPES.push(x)); chosen.set(it.n, '');
+    saveLocal();
+    say('已新增「' + it.n + '」' + it.e + '（' + it.c + '）：冷藏約 ' + it.f + ' 天' + (it.z ? '、冷凍約 ' + it.z + ' 天' : '、不建議冷凍') +
+        (it.recipes.length ? '；加入 ' + it.recipes.length + ' 道可做的料理' : '；目前沒有配到新料理'), false);
+    $('cName').value = '';
+    renderPick(); renderTable(); renderAll();
+  } catch (e) {
+    say('查詢失敗：' + (e && e.message ? e.message : '請稍後再試'), true);
+  } finally { btn.disabled = false; }
+});
+// 保存天數表：搜尋、清除、刪除食材、恢復預設、查不到時直接新增
+$('tq').addEventListener('input', renderTable);
+$('tq').addEventListener('keydown', e => { if (e.key === 'Enter') renderTable(); });
+$('tSearch').addEventListener('click', renderTable);
+$('tReset').addEventListener('click', resetBase);
+$('tClear').addEventListener('click', () => { $('tq').value = ''; renderTable(); });
+$('tbl').addEventListener('click', e => {
+  if (e.target.id === 'tAdd'){ $('cName').value = $('tq').value.trim().slice(0, 10); $('cName').scrollIntoView({block:'center'}); $('cAdd').click(); return; }
+  const n = e.target.dataset.del; if (!n) return;
+  deleteIng(n);
+});
+// 啟動：先載入本機備份，再連線雲端資料庫同步
+renderPick(); renderTable(); renderAll();
+// 不需登入：資料保存在這台裝置的瀏覽器快取
+$('mode').innerHTML = '💾 <b>不需登入</b>：自訂食材與刪除記錄會保存在這台裝置的瀏覽器，重新整理後仍保留；清除瀏覽資料或換裝置後會消失。';
+loadDeleted().forEach(hideBase);
+loadLocal().forEach(applyItem);
+renderPick(); renderTable(); renderAll();
+</script>
+</body>
+</html>

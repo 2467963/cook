@@ -1,0 +1,106 @@
+{
+  "entities": {
+    "CustomIngredient": {
+      "title": "CustomIngredient",
+      "description": "使用者透過 Gemini 搜尋查詢並保存於雲端的自訂食材，含冷藏／冷凍保存天數、參考來源與關聯料理（最多 3 道）。",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "擁有者 Firebase Auth UID，建立後不可修改。",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "id": {
+          "type": "string",
+          "description": "自訂食材文件識別碼，與文件 ID 相同。",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "n": {
+          "type": "string",
+          "description": "標準中文食材名稱（1–10 字）。",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "e": {
+          "type": "string",
+          "description": "單一代表圖示 emoji（1–8 字元）。",
+          "minLength": 1,
+          "maxLength": 8
+        },
+        "c": {
+          "type": "string",
+          "description": "食材分類白名單。",
+          "enum": ["蛋奶豆", "肉海鮮", "蔬菜", "水果", "主食", "其他"]
+        },
+        "f": {
+          "type": "integer",
+          "description": "一般家庭冷藏保存天數（1–180）。"
+        },
+        "z": {
+          "type": "integer",
+          "description": "冷凍保存天數（f–730；不建議冷凍則為 null）。"
+        },
+        "note": {
+          "type": "string",
+          "description": "保存提醒（0–80 字）。",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "src": {
+          "type": "array",
+          "description": "參考來源 https 網址陣列（0–3 筆）。"
+        },
+        "recipes": {
+          "type": "array",
+          "description": "關聯懶人料理陣列（0–3 道）。"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "伺服器建立時間戳記（request.time）。"
+        }
+      },
+      "required": ["ownerId", "id", "n", "e", "c", "f", "z", "note", "src", "recipes", "createdAt"]
+    },
+    "DeletedBaseIngredient": {
+      "title": "DeletedBaseIngredient",
+      "description": "使用者隱藏／刪除的內建食材記錄，可一鍵恢復預設。",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "擁有者 Firebase Auth UID。",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "被刪除的內建食材名稱（1–10 字）。",
+          "minLength": 1,
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "伺服器建立時間戳記（request.time）。"
+        }
+      },
+      "required": ["ownerId", "name", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/customIngredients/{itemId}": {
+      "schema": { "$ref": "#/entities/CustomIngredient" },
+      "description": "每個登入使用者專屬的自訂食材子集合，僅限本人讀寫。"
+    },
+    "/users/{userId}/deletedBase/{delId}": {
+      "schema": { "$ref": "#/entities/DeletedBaseIngredient" },
+      "description": "每個登入使用者已刪除的內建食材記錄子集合，僅限本人讀寫。"
+    }
+  }
+}

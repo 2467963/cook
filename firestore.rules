@@ -1,0 +1,109 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Reusable Security Primitives
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isHttpsUrl(u) {
+      return u is string
+        && u.size() >= 9
+        && u.size() <= 500
+        && u.matches('^https://[^\\s"\'<>]+$');
+    }
+
+    function isValidRecipe(r) {
+      return r is map
+        && r.keys().hasAll(['n', 'e', 'min', 'req', 'opt', 'keep', 'step', 'custom', 'from'])
+        && r.keys().hasOnly(['n', 'e', 'min', 'req', 'opt', 'keep', 'step', 'custom', 'from'])
+        && r.n is string && r.n.size() >= 1 && r.n.size() <= 12
+        && r.e is string && r.e.size() >= 1 && r.e.size() <= 8
+        && r.min is int && r.min >= 3 && r.min <= 60
+        && r.keep is int && r.keep >= 1 && r.keep <= 7
+        && r.step is string && r.step.size() >= 5 && r.step.size() <= 100
+        && r.custom is bool && r.custom == true
+        && r.from is string && r.from.size() >= 1 && r.from.size() <= 10
+        && r.req is list && r.req.size() >= 1 && r.req.size() <= 4 && r.req[0] is string
+        && r.opt is list && r.opt.size() <= 4 && (r.opt.size() == 0 || r.opt[0] is string);
+    }
+
+    function isValidCustomIngredient(data, userId, itemId) {
+      return data.keys().hasAll(['ownerId', 'id', 'n', 'e', 'c', 'f', 'z', 'note', 'src', 'recipes', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'id', 'n', 'e', 'c', 'f', 'z', 'note', 'src', 'recipes', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.id is string && data.id == itemId && isValidId(data.id)
+        && data.n is string && data.n.size() >= 1 && data.n.size() <= 10
+        && data.e is string && data.e.size() >= 1 && data.e.size() <= 8
+        && data.c is string && data.c in ['蛋奶豆', '肉海鮮', '蔬菜', '水果', '主食', '其他']
+        && data.f is int && data.f >= 1 && data.f <= 180
+        && (data.z == null || (data.z is int && data.z >= data.f && data.z <= 730))
+        && data.note is string && data.note.size() <= 80
+        && data.src is list && data.src.size() <= 3 && (data.src.size() == 0 || isHttpsUrl(data.src[0]))
+        && data.recipes is list && data.recipes.size() <= 3 && (data.recipes.size() == 0 || isValidRecipe(data.recipes[0]))
+        && data.createdAt == request.time;
+    }
+
+    function isValidDeletedBase(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'createdAt'])
+        && data.ownerId is string && data.ownerId == userId && data.ownerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 10
+        && data.createdAt == request.time;
+    }
+
+    // 3. User-scoped custom ingredients
+    match /users/{userId}/customIngredients/{itemId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(itemId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(itemId)
+        && isValidCustomIngredient(incoming(), userId, itemId);
+      allow update: if false;
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(itemId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 4. User-scoped deleted built-in ingredients
+    match /users/{userId}/deletedBase/{delId} {
+      allow get: if isOwner(userId) && isValidId(userId) && isValidId(delId);
+      allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(delId)
+        && isValidDeletedBase(incoming(), userId);
+      allow update: if false;
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(delId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
