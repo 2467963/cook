@@ -16,71 +16,6 @@ const ai = new GoogleGenAI({
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
-const LOOKUP_SCHEMA = {
-  type: 'object',
-  properties: {
-    isFood: {
-      type: 'boolean',
-      description: '是否為一般家庭可烹調或食用的食材；不是食物或查不到請填 false。',
-    },
-    name: {
-      type: 'string',
-      description: '標準中文名稱（10 字內，台灣常用說法）。',
-    },
-    category: {
-      type: 'string',
-      enum: ['蛋奶豆', '肉海鮮', '蔬菜', '水果', '主食', '其他'],
-      description: '食材分類。',
-    },
-    emoji: {
-      type: 'string',
-      description: '最貼近此食材的單一 emoji。',
-    },
-    fridgeDays: {
-      type: 'integer',
-      description: '一般家庭冰箱冷藏保存天數（整數 1–180，取保守值）。',
-    },
-    freezeDays: {
-      type: 'integer',
-      description: '冷凍保存天數（整數，需 >= fridgeDays；不適合冷凍請省略此欄位）。',
-    },
-    note: {
-      type: 'string',
-      description: '一句話保存提醒（40 字內）。',
-    },
-    sources: {
-      type: 'array',
-      items: { type: 'string' },
-      description: '參考的網頁網址（https，最多 3 個）。',
-    },
-    recipes: {
-      type: 'array',
-      description: '最多 2 道用到此食材的懶人料理。',
-      items: {
-        type: 'object',
-        properties: {
-          n: { type: 'string', description: '料理名（12 字內）。' },
-          min: { type: 'integer', description: '烹調分鐘數（3–60）。' },
-          keep: { type: 'integer', description: '成品冷藏天數（1–7）。' },
-          step: { type: 'string', description: '一句話做法（5–100 字）。' },
-          req: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '必要食材（1–4 個，只能用此食材或現有清單內的食材）。',
-          },
-          opt: {
-            type: 'array',
-            items: { type: 'string' },
-            description: '加分食材（最多 4 個，只能用此食材或現有清單內的食材）。',
-          },
-        },
-        required: ['n', 'min', 'keep', 'step', 'req', 'opt'],
-      },
-    },
-  },
-  required: ['isFood'],
-};
-
 const lookupCache = new Map<string, { expiresAt: number; data: Record<string, unknown> }>();
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_MAX_SIZE = 200;
@@ -121,23 +56,32 @@ async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   }
 }
 
-async function runLookupInteraction(prompt: string) {
+async function runLookupInteraction(prompt: string, model: string) {
   return withTimeout(
     ai.interactions.create({
-      model: 'gemini-3-flash-preview',
+      model,
       input: prompt,
       system_instruction:
-        '你是台灣家庭食材保存與料理助手。保存天數取保守參考值，非食物或不明確請回傳 isFood: false。輸出精簡 JSON。',
+        '你是台灣家庭食材保存與料理助手。保存天數取保守參考值，非食物或不明確請回傳 {"isFood":false}。只輸出合法 JSON。',
       response_format: {
         type: 'text',
         mime_type: 'application/json',
-        schema: LOOKUP_SCHEMA,
       },
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: 'minimal' },
       store: false,
     }),
     DIRECT_TIMEOUT_MS
   );
+}
+
+async function lookupWithFallback(prompt: string) {
+  try {
+    return await runLookupInteraction(prompt, 'gemini-3-flash-preview');
+  } catch (err) {
+    if (isAuthKeyError(err)) throw err;
+    console.warn('[/api/lookup] gemini-3-flash-preview failed, retrying with gemini-helium:', err instanceof Error ? err.message : err);
+    return await runLookupInteraction(prompt, 'gemini-helium');
+  }
 }
 
 async function startServer() {
@@ -175,12 +119,12 @@ async function startServer() {
       }
 
       const prompt = [
-        `查詢食材「${name}」，僅輸出 JSON（不要說明）：`,
-        'isFood(布林，非食材填false)、name(台灣中文名<=10字)、category(蛋奶豆/肉海鮮/蔬菜/水果/主食/其他)、emoji(單一emoji)、fridgeDays(冷藏整數1-180)、freezeDays(冷凍整數>=fridgeDays且<=730，不適合冷凍省略)、note(保存提醒<=30字)、sources(空陣列)。',
-        `recipes：最多2道懶人料理{n(<=12字),min(3-60),keep(1-7),step(精簡做法<=60字),req(1-4個),opt(0-4個)}。req與opt只能用此食材(${name})或：${existing.join('、') || '無'}。不含鹽油醬油糖胡椒蒜。`,
+        `查詢食材「${name}」，只輸出一個 JSON 物件（不要 Markdown 或說明）：`,
+        '欄位：isFood(布林)、name(台灣中文名<=10字)、category(蛋奶豆/肉海鮮/蔬菜/水果/主食/其他)、emoji(單一emoji)、fridgeDays(冷藏整數1-180)、freezeDays(冷凍整數>=fridgeDays且<=730，不適合冷凍填null)、note(保存提醒<=30字)、recipes(最多2道)。',
+        `每道 recipe：{n(料理名<=12字),min(整數3-60),keep(整數1-7),step(做法5-80字),req(1-4個),opt(0-4個)}。req 與 opt 若包含本食材請與 name 完全一致，其餘只能用：${existing.join('、') || '無'}。不含鹽油醬油糖胡椒蒜。`,
       ].join('\n');
 
-      const interaction = await runLookupInteraction(prompt);
+      const interaction = await lookupWithFallback(prompt);
 
       const rawText = interaction.output_text?.trim() || '';
       const start = rawText.indexOf('{');

@@ -320,7 +320,7 @@ export default function App() {
     setLookingUp(true);
     setCMsg({ text: `🔎 正在查詢「${name}」…`, bad: false });
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 25000);
+    const timer = window.setTimeout(() => controller.abort(), 30000);
     try {
       const res = await fetch('/api/lookup', {
         method: 'POST',
@@ -372,7 +372,7 @@ export default function App() {
       });
     } catch (e: unknown) {
       const isAbort = (e as { name?: string })?.name === 'AbortError';
-      const msg = isAbort ? '查詢逾時（超過 25 秒），請稍後再試' : e instanceof Error ? e.message : '請稍後再試';
+      const msg = isAbort ? '查詢逾時（超過 30 秒），請稍後再試' : e instanceof Error ? e.message : '請稍後再試';
       setCMsg({ text: `查詢失敗：${msg}`, bad: true });
     } finally {
       window.clearTimeout(timer);
